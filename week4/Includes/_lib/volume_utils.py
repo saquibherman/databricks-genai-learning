@@ -4,6 +4,56 @@ from pyspark.sql import SparkSession
 spark = SparkSession.builder.getOrCreate()
 
 
+# ---------------------------------------------------------------------------
+# Local (VS Code + Databricks Connect) support
+# ---------------------------------------------------------------------------
+# /Volumes/... is only mounted as a filesystem on Databricks compute. When running
+# locally, volume writes go through the Databricks Files API instead.
+
+def running_locally() -> bool:
+    """True when not on Databricks compute (e.g. VS Code + Databricks Connect)."""
+    import os
+    return not os.environ.get("DATABRICKS_RUNTIME_VERSION")
+
+
+_workspace_client = None
+
+
+def _files_api():
+    global _workspace_client
+    if _workspace_client is None:
+        from databricks.sdk import WorkspaceClient
+        _workspace_client = WorkspaceClient()
+    return _workspace_client.files
+
+
+def write_bytes_to_volume(dest: str | Path, data: bytes) -> None:
+    """Write bytes to a /Volumes path, locally via the Files API."""
+    dest = Path(dest)
+    if running_locally():
+        import io
+        _files_api().upload(str(dest), io.BytesIO(data), overwrite=True)
+    else:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+
+
+def _delete_volume_dir(path: str) -> None:
+    """Recursively delete a directory in a volume via the Files API (no-op if missing)."""
+    from databricks.sdk.errors import NotFound
+    files = _files_api()
+    try:
+        entries = list(files.list_directory_contents(path))
+    except NotFound:
+        return
+    for entry in entries:
+        if entry.is_directory:
+            _delete_volume_dir(entry.path)
+        else:
+            files.delete(entry.path)
+    files.delete_directory(path)
+
+
 def create_volume(
     catalog_name: str,
     schema_name: str,
@@ -65,7 +115,8 @@ def copy_from_folder_to_vol(
         print(f"  Warning: Source folder not found: {source}")
         return []
 
-    dest.mkdir(parents=True, exist_ok=True)
+    if not running_locally():
+        dest.mkdir(parents=True, exist_ok=True)
 
     copied = []
     for file_path in sorted(source.iterdir()):
@@ -75,7 +126,7 @@ def copy_from_folder_to_vol(
             continue
 
         dest_file = dest / file_path.name
-        dest_file.write_bytes(file_path.read_bytes())
+        write_bytes_to_volume(dest_file, file_path.read_bytes())
         copied.append(dest_file)
         print(f"  Copied: {file_path.name} → {dest_file}")
 
@@ -158,6 +209,18 @@ def copy_volume_assets(
 
         if source_path.is_dir():
             # Folder copy — recursively walk and copy every file
+            if running_locally():
+                # Source is a local folder; upload each file through the Files API.
+                _delete_volume_dir(str(dest_path))
+                n = 0
+                for src_file in sorted(p for p in source_path.rglob("*") if p.is_file()):
+                    rel = src_file.relative_to(source_path)
+                    abs_dest = dest_path / rel
+                    write_bytes_to_volume(abs_dest, src_file.read_bytes())
+                    copied[str(Path(source_rel) / rel)] = str(abs_dest)
+                    n += 1
+                print(f"  Copied folder: {source_rel} -> {dest_path}  ({n} files)")
+                continue
             if dest_path.exists():
                 shutil.rmtree(dest_path)
             shutil.copytree(str(source_path), str(dest_path))
@@ -169,8 +232,11 @@ def copy_volume_assets(
             print(f"  Copied folder: {source_rel} -> {dest_path}  ({len([f for f in dest_path.rglob('*') if f.is_file()])} files)")
         else:
             # Single-file copy
-            os.makedirs(dest_path.parent, exist_ok=True)
-            shutil.copy2(str(source_path), str(dest_path))
+            if running_locally():
+                write_bytes_to_volume(dest_path, source_path.read_bytes())
+            else:
+                os.makedirs(dest_path.parent, exist_ok=True)
+                shutil.copy2(str(source_path), str(dest_path))
             copied[source_rel] = str(dest_path)
             print(f"  Copied file: {source_rel} -> {dest_path}")
 

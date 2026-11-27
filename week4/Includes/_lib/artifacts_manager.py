@@ -172,7 +172,8 @@ class ArtifactsManager:
         json_count = 0
         
         # Ensure UC Volume directory exists if volume_path is set
-        if self.volume_path:
+        from .volume_utils import running_locally, write_bytes_to_volume
+        if self.volume_path and not running_locally():
             self.volume_path.mkdir(parents=True, exist_ok=True)
         
         print(f"Copying evaluation datasets from {source}...")
@@ -192,8 +193,10 @@ class ArtifactsManager:
                 # Copy to UC Volume if path is set
                 if self.volume_path:
                     volume_dest = self.volume_path / json_file.name
-                    with volume_dest.open("w", encoding="utf-8") as f:
-                        json.dump(eval_dataset, f, indent=2, ensure_ascii=False)
+                    write_bytes_to_volume(
+                        volume_dest,
+                        json.dumps(eval_dataset, indent=2, ensure_ascii=False).encode("utf-8"),
+                    )
                     print(f"  ✅ Copied: {json_file.name} (to local artifacts/ and UC volume)")
                 else:
                     print(f"  ✅ Copied: {json_file.name} (to local artifacts/)")

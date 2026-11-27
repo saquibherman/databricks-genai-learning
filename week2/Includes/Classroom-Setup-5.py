@@ -2,6 +2,10 @@
 import sys, os
 includes_dir = "./Includes"
 config_version = "5"
+# Local VS Code kernels may not start in the notebook's folder; chdir there so ./Includes resolves.
+_nb_file = get_ipython().user_ns.get("__vsc_ipynb_file__")
+if _nb_file:
+    os.chdir(os.path.dirname(_nb_file))
 sys.path.insert(0, os.path.abspath('.'))
 config_path = f"{includes_dir}/config/config-{config_version}.yaml"
 
@@ -21,6 +25,10 @@ if "DATABRICKS_RUNTIME_VERSION" in os.environ:
 import os, sys
 includes_dir = "./Includes"
 config_version = "5"
+# Local VS Code kernels may not start in the notebook's folder; chdir there so ./Includes resolves.
+_nb_file = get_ipython().user_ns.get("__vsc_ipynb_file__")
+if _nb_file:
+    os.chdir(os.path.dirname(_nb_file))
 sys.path.insert(0, os.path.abspath('.'))
 
 config_path = f"{includes_dir}/config/config-{config_version}.yaml"

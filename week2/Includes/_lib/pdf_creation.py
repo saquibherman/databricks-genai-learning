@@ -59,9 +59,13 @@ def create_listings_pdf(
     rows = [row[column_name] for row in df.collect() if row[column_name]]
     print(f"  Loaded {len(rows)} rows from {table_name}.{column_name}")
 
-    # Document setup
+    # Document setup. Locally, /Volumes isn't mounted: build in memory, upload after.
+    import io
+    from .volume_utils import running_locally, write_bytes_to_volume
+    upload_to_volume = running_locally() and str(output_path).startswith("/Volumes/")
+    buffer = io.BytesIO() if upload_to_volume else None
     doc = SimpleDocTemplate(
-        output_path,
+        buffer if upload_to_volume else output_path,
         pagesize=letter,
         leftMargin=0.85 * inch,
         rightMargin=0.85 * inch,
@@ -130,5 +134,7 @@ def create_listings_pdf(
             story.append(PageBreak())
 
     doc.build(story)
+    if upload_to_volume:
+        write_bytes_to_volume(output_path, buffer.getvalue())
     print(f"  PDF saved to: {output_path}")
     return output_path

@@ -15,6 +15,10 @@
 import sys, os
 includes_dir = "."
 config_version = "workspace-setup"
+# Local VS Code kernels may not start in the notebook's folder; chdir there so ./Includes resolves.
+_nb_file = get_ipython().user_ns.get("__vsc_ipynb_file__")
+if _nb_file:
+    os.chdir(os.path.dirname(_nb_file))
 sys.path.insert(0, os.path.abspath('.'))
 config_path = f"{includes_dir}/config/config-{config_version}.yaml"
 
